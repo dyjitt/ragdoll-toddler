@@ -241,6 +241,7 @@
   <div class="hud-controls">
     <button id="bubblesBtn" class="hud-btn" type="button" title="Blow Soap Bubbles">🫧 Bubbles</button>
     <button id="dancePartyBtn" class="hud-btn" type="button" title="Start a Dance Party!">🎉 Dance!</button>
+    <button id="castleModeBtn" class="hud-btn" type="button" title="Go Inside Castle / Go Outside">🏰 Castle</button>
     <button id="dayNightBtn" class="hud-btn" type="button" title="Day / Bedtime">☀️ Day</button>
     <button id="musicToggleBtn" class="hud-btn on" type="button" title="Toggle All Sound &amp; Music">🔊 Sound</button>
     <button id="openCustomizeBtn" class="hud-btn" type="button">🎨 Customize</button>
@@ -885,7 +886,8 @@
       top: BG_PRESETS[0].top,
       mid: BG_PRESETS[0].mid,
       bot: BG_PRESETS[0].bot,
-      nightMode: false
+      nightMode: false,
+      insideCastle: false
     };
 
     // =========================================================================
@@ -1830,8 +1832,43 @@
 
     // Interactive environment animation timers (decaying 0..1)
     const sceneryFX = {
-      sun: 0, tree: 0, rainbow: 0, castle: 0, gazebo: 0, flowers: 0, pond: 0
+      sun: 0, tree: 0, rainbow: 0, castle: 0, gazebo: 0, flowers: 0, pond: 0,
+      windmill: 0, fountain: 0, balloon: 0, chandelier: 0, hearth: 0, bookshelf: 0
     };
+    const ambientLife = {
+      windmillAngle: 0,
+      windmillBoost: 0,
+      balloonX: 0.28,
+      balloonBoostY: 0,
+      butterflies: [
+        { zone: 0, ox: 0.34, oy: 0.56, color: '#FF8FA3', wing: '#FFD166', phase: 0.4, boost: 0 },
+        { zone: 0, ox: 0.72, oy: 0.48, color: '#74B9FF', wing: '#E0F2FF', phase: 2.1, boost: 0 },
+        { zone: 1, ox: 0.25, oy: 0.52, color: '#B388EB', wing: '#FFE5EC', phase: 3.7, boost: 0 },
+        { zone: 2, ox: 0.36, oy: 0.58, color: '#FFD166', wing: '#FF9F68', phase: 5.0, boost: 0 }
+      ],
+      birds: [
+        { x: 0.15, y: 0.22, speed: 0.022, color: '#FF9AA2', phase: 0 },
+        { x: 0.62, y: 0.18, speed: 0.017, color: '#74B9FF', phase: 2.3 }
+      ],
+      fish: [
+        { x: 0.2, y: 0.42, speed: 0.028, color: '#FF9F68', size: 15, phase: 0.5 },
+        { x: 0.55, y: 0.58, speed: -0.024, color: '#FFD166', size: 13, phase: 1.9 },
+        { x: 0.82, y: 0.36, speed: 0.020, color: '#FF8FA3', size: 14, phase: 3.3 }
+      ]
+    };
+
+    function toggleCastleInterior(forceState = null) {
+      worldTheme.insideCastle = forceState !== null ? !!forceState : !worldTheme.insideCastle;
+      const btn = document.getElementById('castleModeBtn');
+      if (btn) {
+        btn.classList.toggle('on', worldTheme.insideCastle);
+        btn.textContent = worldTheme.insideCastle ? '🌿 Outside' : '🏰 Castle';
+      }
+      audio.playIdleMarimba();
+      spawnBurst(cameraX + viewW * 0.5, viewH * 0.48, 'confetti');
+      triggerGroupReaction(cameraX + viewW * 0.5, viewH * 0.48, worldTheme.insideCastle ? 'dressUp' : 'react');
+      saveState();
+    }
 
     function getCanvasPos(e) {
       const rect = canvas.getBoundingClientRect();
@@ -1843,54 +1880,152 @@
     function handleSceneryTap(rawPos) {
       const baseY = viewH - WALL_INSET;
       const cs = Math.min(viewW, viewH) / 680;
+      const nowSec = performance.now() * 0.001;
+
+      // === INSIDE THE ROYAL CASTLE INTERACTIONS ===
+      if (worldTheme.insideCastle) {
+        // 1. Center Castle Exit Archway -> Go Outside!
+        if (Math.hypot(rawPos.x - (viewW * 1.5), rawPos.y - (baseY - 72 * cs)) < 74 * cs) {
+          toggleCastleInterior(false);
+          return;
+        }
+        // 2. Golden Royal Chandelier (Zone 1 top center)
+        if (Math.hypot(rawPos.x - (viewW * 1.5), rawPos.y - (WALL_INSET + 92 * cs)) < 85 * cs) {
+          sceneryFX.chandelier = 1.0;
+          audio.playIdleMarimba();
+          spawnBurst(viewW * 1.5, WALL_INSET + 100 * cs, 'confetti');
+          triggerGroupReaction(viewW * 1.5, WALL_INSET + 100 * cs, 'react');
+          return;
+        }
+        // 3. Royal Library Bookshelf & Music Stand (Zone 0 inside)
+        if (Math.hypot(rawPos.x - (viewW * 0.32), rawPos.y - (baseY - 110 * cs)) < 110 * cs) {
+          sceneryFX.bookshelf = 1.0;
+          audio.playIdleMarimba();
+          spawnBurst(rawPos.x, rawPos.y, 'tap');
+          spawnSoapBubbleWave(3);
+          return;
+        }
+        // 4. Cozy Fairy Hearth / Fireplace (Zone 2 inside)
+        if (Math.hypot(rawPos.x - (viewW * 2.52), rawPos.y - (baseY - 88 * cs)) < 105 * cs) {
+          sceneryFX.hearth = 1.0;
+          audio.playSparkleClick();
+          spawnBurst(viewW * 2.52, baseY - 75 * cs, 'heart');
+          triggerGroupReaction(viewW * 2.52, baseY - 75 * cs, 'react');
+          return;
+        }
+        // 5. Anywhere else inside: sparkle chime & bubble!
+        audio.playSparkleClick();
+        spawnBurst(rawPos.x, rawPos.y, 'tap');
+        if (soapBubbles.length < MAX_SOAP_BUBBLES) {
+          soapBubbles.push({
+            x: rawPos.x, y: rawPos.y, r: 20 + Math.random() * 14,
+            vy: -(0.75 + Math.random() * 0.9), phase: Math.random() * TWO_PI,
+            hue: [340, 200, 45, 280, 160][Math.floor(Math.random() * 5)]
+          });
+        }
+        return;
+      }
+
+      // === OUTSIDE LIVING WORLD INTERACTIONS ===
       // 1. Sky Sun / Moon (screen-space top-left or top-right)
       const skyOrbX = worldTheme.nightMode ? viewW * 0.12 : (worldTheme.id === 'beach' ? viewW * 0.82 : viewW * 0.14);
       const skyOrbY = viewH * 0.16;
-      if (Math.hypot(rawPos.sx - skyOrbX, rawPos.sy - skyOrbY) < 62) {
+      if (Math.hypot(rawPos.sx - skyOrbX, rawPos.sy - skyOrbY) < 64) {
         sceneryFX.sun = 1.0;
-        audio.playSparkleClick();
+        audio.playIdleMarimba();
         spawnBurst(rawPos.x, rawPos.y, 'confetti');
+        triggerGroupReaction(rawPos.x, rawPos.y, 'react');
         return;
       }
-      // 2. Zone 0: Blossom Tree (left) & Rainbow Arch (center-right of zone 0)
-      if (Math.hypot(rawPos.x - viewW * 0.18, rawPos.y - (baseY - 125 * cs)) < 90 * cs) {
+      // 2. Drifting Hot Air Balloon in the sky!
+      const balScreenX = ((ambientLife.balloonX * viewW + nowSec * 16) % (viewW + 140)) - 70;
+      const balScreenY = viewH * 0.23 + Math.sin(nowSec * 1.1) * 14 - ambientLife.balloonBoostY;
+      if (Math.hypot(rawPos.sx - balScreenX, rawPos.sy - balScreenY) < 52) {
+        sceneryFX.balloon = 1.0;
+        ambientLife.balloonBoostY = Math.min(60, ambientLife.balloonBoostY + 26);
+        audio.playBubblePop();
+        spawnBurst(rawPos.x, rawPos.y, 'confetti');
+        triggerGroupReaction(rawPos.x, rawPos.y, 'react');
+        return;
+      }
+      // 3. Fluttering Butterflies!
+      for (const bf of ambientLife.butterflies) {
+        const bx = bf.zone * viewW + bf.ox * viewW + Math.sin(nowSec * 0.9 + bf.phase) * 75 * cs;
+        const by = bf.oy * viewH + Math.cos(nowSec * 1.6 + bf.phase) * 28 * cs - bf.boost * 32;
+        if (Math.hypot(rawPos.x - bx, rawPos.y - by) < 42) {
+          bf.boost = 1.0;
+          audio.playSparkleClick();
+          spawnBurst(bx, by, 'heart');
+          return;
+        }
+      }
+      // 4. Zone 0: Blossom Tree (with peeking owl & apple drop!), Windmill & Rainbow Arch
+      if (Math.hypot(rawPos.x - viewW * 0.18, rawPos.y - (baseY - 125 * cs)) < 92 * cs) {
         sceneryFX.tree = 1.0;
         audio.playTapBoop();
         spawnBurst(rawPos.x, rawPos.y, 'heart');
         spawnSoapBubbleWave(3);
+        // Drop a fresh apple snack from the blossom tree!
+        spawnSnack('apple', viewW * 0.18 + (Math.random() - 0.5) * 30, baseY - 120 * cs);
+        triggerGroupReaction(viewW * 0.18, baseY - 110 * cs, 'newSnack');
         return;
       }
-      if (Math.hypot(rawPos.x - viewW * 0.62, rawPos.y - (baseY - 140 * cs)) < 110 * cs) {
+      if (Math.hypot(rawPos.x - viewW * 0.42, rawPos.y - (baseY - 110 * cs)) < 75 * cs) {
+        sceneryFX.windmill = 1.0;
+        ambientLife.windmillBoost = 0.24;
+        audio.playSpinWhoosh();
+        spawnBurst(viewW * 0.42, baseY - 130 * cs, 'tap');
+        return;
+      }
+      if (Math.hypot(rawPos.x - viewW * 0.68, rawPos.y - (baseY - 140 * cs)) < 110 * cs) {
         sceneryFX.rainbow = 1.0;
         audio.playIdleMarimba();
         spawnBurst(rawPos.x, rawPos.y, 'confetti');
         return;
       }
-      // 3. Zone 1: Center Castle / Main Landmark
-      if (Math.hypot(rawPos.x - (viewW * 1.5), rawPos.y - (baseY - 130 * cs)) < 145 * cs) {
-        sceneryFX.castle = 1.0;
-        audio.playIdleMarimba();
-        spawnBurst(viewW * 1.5, baseY - 210 * cs, 'confetti');
+      // 5. Zone 1: Castle Doorway -> ENTER CASTLE! + Courtyard Fountain + Castle Towers
+      if (Math.hypot(rawPos.x - (viewW * 1.5), rawPos.y - (baseY - 46 * cs)) < 58 * cs) {
+        toggleCastleInterior(true);
         return;
       }
-      // 4. Zone 2: Cozy Starlight Gazebo & Wishing Flower Garden
-      if (Math.hypot(rawPos.x - (viewW * 2.52), rawPos.y - (baseY - 115 * cs)) < 120 * cs) {
+      if (Math.hypot(rawPos.x - (viewW * 1.78), rawPos.y - (baseY - 48 * cs)) < 68 * cs) {
+        sceneryFX.fountain = 1.0;
+        audio.playBubblePop();
+        spawnBurst(viewW * 1.78, baseY - 72 * cs, 'tap');
+        spawnSoapBubbleWave(4);
+        return;
+      }
+      if (Math.hypot(rawPos.x - (viewW * 1.5), rawPos.y - (baseY - 155 * cs)) < 145 * cs) {
+        sceneryFX.castle = 1.0;
+        audio.playIdleMarimba();
+        spawnBurst(viewW * 1.5, baseY - 220 * cs, 'confetti');
+        return;
+      }
+      // 6. Zone 2: Duck Pond, Cozy Starlight Gazebo & Wishing Flower Garden
+      if (Math.hypot(rawPos.x - (viewW * 2.78), rawPos.y - (baseY - 26 * cs)) < 75 * cs) {
+        sceneryFX.pond = 1.0;
+        audio.playPetSound('duck');
+        spawnBurst(viewW * 2.78, baseY - 36 * cs, 'tap');
+        spawnSoapBubbleWave(3);
+        return;
+      }
+      if (Math.hypot(rawPos.x - (viewW * 2.50), rawPos.y - (baseY - 115 * cs)) < 115 * cs) {
         sceneryFX.gazebo = 1.0;
         audio.playSparkleClick();
         spawnBurst(rawPos.x, rawPos.y, 'confetti');
         return;
       }
-      if (Math.hypot(rawPos.x - (viewW * 2.2), rawPos.y - (baseY - 35 * cs)) < 90 * cs) {
+      if (Math.hypot(rawPos.x - (viewW * 2.18), rawPos.y - (baseY - 35 * cs)) < 90 * cs) {
         sceneryFX.flowers = 1.0;
         audio.playBubblePop();
         spawnBurst(rawPos.x, rawPos.y, 'heart');
         spawnSoapBubbleWave(4);
         return;
       }
-      // 5. Anywhere else in the sky/environment: gentle sparkle & tiny bubble!
+      // 7. Anywhere else in the sky/environment: gentle sparkle & bubble!
       audio.playSparkleClick();
       spawnBurst(rawPos.x, rawPos.y, 'tap');
-      if (soapBubbles.length < 28) {
+      if (soapBubbles.length < MAX_SOAP_BUBBLES) {
         soapBubbles.push({
           x: rawPos.x, y: rawPos.y,
           r: 20 + Math.random() * 14,
@@ -3148,9 +3283,15 @@
       grad.addColorStop(0, worldTheme.top); grad.addColorStop(0.55, worldTheme.mid); grad.addColorStop(1, worldTheme.bot);
       ctx.fillStyle = grad; ctx.fillRect(0, 0, viewW, viewH);
 
-      // Decay interactive scenery bounce animations smoothly
+      // Decay interactive scenery & ambient animations smoothly
       for (const k of Object.keys(sceneryFX)) {
-        if (sceneryFX[k] > 0) sceneryFX[k] = Math.max(0, sceneryFX[k] - 0.04);
+        if (sceneryFX[k] > 0) sceneryFX[k] = Math.max(0, sceneryFX[k] - 0.038);
+      }
+      ambientLife.windmillAngle += 0.014 + ambientLife.windmillBoost;
+      ambientLife.windmillBoost *= 0.96;
+      ambientLife.balloonBoostY *= 0.965;
+      for (const bf of ambientLife.butterflies) {
+        if (bf.boost > 0) bf.boost = Math.max(0, bf.boost - 0.03);
       }
 
       const sunPop = 1 + Math.sin(sceneryFX.sun * Math.PI) * 0.25;
@@ -3161,21 +3302,63 @@
           ctx.fillStyle = `rgba(255, 250, 220, ${alpha})`;
           ctx.beginPath(); ctx.arc(st.x * viewW, st.y * viewH, st.r, 0, TWO_PI); ctx.fill();
         }
+        // Ringed pastel planet & drifting little rocket
+        ctx.save(); ctx.translate(viewW * 0.78, viewH * 0.22 + Math.sin(timeSec * 0.7) * 6);
+        ctx.fillStyle = '#FF9AA2'; ctx.beginPath(); ctx.arc(0, 0, 26, 0, TWO_PI); ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 226, 138, 0.85)'; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.ellipse(0, 2, 46, 11, -0.25, 0, TWO_PI); ctx.stroke();
+        ctx.restore();
+        const rktX = ((timeSec * 38) % (viewW + 120)) - 60;
+        const rktY = viewH * 0.34 + Math.sin(timeSec * 2.2) * 14;
+        ctx.save(); ctx.translate(rktX, rktY); ctx.rotate(Math.cos(timeSec * 2.2) * 0.12);
+        ctx.fillStyle = '#FFFDF9'; ctx.beginPath(); ctx.ellipse(0, 0, 18, 9, 0, 0, TWO_PI); ctx.fill();
+        ctx.fillStyle = '#FF6B6B'; ctx.beginPath(); ctx.moveTo(14, -6); ctx.lineTo(25, 0); ctx.lineTo(14, 6); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#FFD166'; ctx.beginPath(); ctx.arc(-20, 0, 5 + Math.sin(timeSec * 20) * 2, 0, TWO_PI); ctx.fill();
+        ctx.restore();
+
         ctx.save(); ctx.translate(viewW * 0.14, viewH * 0.16); ctx.scale(sunPop, sunPop);
         ctx.fillStyle = '#FFE89E'; ctx.beginPath(); ctx.arc(0, 0, 38, 0, TWO_PI); ctx.fill();
         ctx.fillStyle = worldTheme.top; ctx.beginPath(); ctx.arc(14, -8, 34, 0, TWO_PI); ctx.fill(); ctx.restore();
       } else if (worldTheme.id === 'ocean') {
+        // Shimmering underwater light rays
+        ctx.save();
+        for (let i = 0; i < 4; i++) {
+          const rx = viewW * (0.18 + i * 0.22) + Math.sin(timeSec * 0.7 + i) * 24;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+          ctx.beginPath(); ctx.moveTo(rx - 22, 0); ctx.lineTo(rx + 22, 0); ctx.lineTo(rx + 65, viewH); ctx.lineTo(rx - 55, viewH); ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
         for (const b of bgBubbles) {
           const by = (1 - ((b.y + timeSec * b.speed) % 1.15)) * viewH;
           const bx = b.x * viewW + Math.sin(timeSec * 1.5 + b.wobble) * 12;
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)'; ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)'; ctx.lineWidth = 2;
           ctx.beginPath(); ctx.arc(bx, by, b.r, 0, TWO_PI); ctx.stroke();
         }
+        // Friendly swimming background fish
+        for (const f of ambientLife.fish) {
+          const fx = (((f.x * viewW + timeSec * f.speed * viewW) % (viewW + 100)) + viewW + 100) % (viewW + 100) - 50;
+          const fy = f.y * viewH + Math.sin(timeSec * 2 + f.phase) * 12;
+          ctx.save(); ctx.translate(fx, fy); ctx.scale(f.speed >= 0 ? 1 : -1, 1);
+          ctx.fillStyle = f.color;
+          ctx.beginPath(); ctx.ellipse(0, 0, f.size, f.size * 0.62, 0, 0, TWO_PI); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(-f.size * 0.8, 0); ctx.lineTo(-f.size * 1.45, -f.size * 0.55); ctx.lineTo(-f.size * 1.45, f.size * 0.55); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#3B231E'; ctx.beginPath(); ctx.arc(f.size * 0.4, -2, 2.2, 0, TWO_PI); ctx.fill();
+          ctx.restore();
+        }
       } else if (worldTheme.id === 'winter') {
+        // Gentle pastel aurora ribbon
+        ctx.save();
+        ctx.strokeStyle = 'rgba(162, 240, 224, 0.26)'; ctx.lineWidth = 28; ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let x = 0; x <= viewW; x += 40) {
+          const y = viewH * 0.18 + Math.sin(x * 0.008 + timeSec * 0.8) * 18;
+          if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke(); ctx.restore();
         for (const st of bgStars) {
           const sy = ((st.y + timeSec * 0.06) % 1.05) * viewH;
           const sx = st.x * viewW + Math.sin(timeSec * 1.4 + st.phase) * 14;
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
           ctx.beginPath(); ctx.arc(sx, sy, st.r + 1.2, 0, TWO_PI); ctx.fill();
         }
       } else if (worldTheme.id === 'circus') {
@@ -3188,26 +3371,77 @@
         for (let i = 0; i < 10; i++) {
           const fx = (i * viewW) / 10, fw = viewW / 10;
           ctx.fillStyle = fCols[i % fCols.length];
-          ctx.beginPath(); ctx.moveTo(fx, 0); ctx.lineTo(fx + fw, 0); ctx.lineTo(fx + fw / 2, 34); ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(fx, 0); ctx.lineTo(fx + fw, 0); ctx.lineTo(fx + fw / 2, 34 + Math.sin(timeSec * 3 + i) * 3); ctx.closePath(); ctx.fill();
         }
       } else {
-        // Gentle parallax clouds + cheerful clickable sun
+        // Fluffy multi-puff parallax clouds
         for (const puff of bgPuffs) {
-          const px = (((puff.x * viewW - cameraX * 0.2 + timeSec * puff.speed * viewW) % (viewW * 1.25)) + viewW * 1.25) % (viewW * 1.25) - viewW * 0.12;
-          ctx.fillStyle = `rgba(${puff.hue}, ${puff.alpha + 0.15})`;
-          ctx.beginPath(); ctx.arc(px, puff.y * viewH * 0.52 + Math.sin(timeSec * 0.5 + puff.r) * 6, puff.r * 0.68, 0, TWO_PI); ctx.fill();
+          const px = (((puff.x * viewW - cameraX * 0.18 + timeSec * puff.speed * viewW) % (viewW * 1.3)) + viewW * 1.3) % (viewW * 1.3) - viewW * 0.15;
+          const py = puff.y * viewH * 0.46 + Math.sin(timeSec * 0.6 + puff.r) * 6;
+          const r = puff.r * 0.56;
+          ctx.fillStyle = `rgba(${puff.hue}, ${Math.min(0.85, puff.alpha + 0.35)})`;
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, TWO_PI);
+          ctx.arc(px - r * 0.72, py + r * 0.18, r * 0.72, 0, TWO_PI);
+          ctx.arc(px + r * 0.72, py + r * 0.18, r * 0.72, 0, TWO_PI);
+          ctx.fill();
         }
+        // Smiling Animated Sun with Rotating Golden Rays!
         if (!worldTheme.nightMode) {
           const sx = worldTheme.id === 'beach' ? viewW * 0.82 : viewW * 0.14;
-          ctx.save(); ctx.translate(sx, viewH * 0.16); ctx.scale(sunPop, sunPop);
-          ctx.fillStyle = 'rgba(255, 232, 128, 0.35)'; ctx.beginPath(); ctx.arc(0, 0, 56, 0, TWO_PI); ctx.fill();
-          ctx.fillStyle = 'rgba(255, 224, 102, 0.92)'; ctx.beginPath(); ctx.arc(0, 0, 40, 0, TWO_PI); ctx.fill();
+          const sy = viewH * 0.16;
+          ctx.save(); ctx.translate(sx, sy); ctx.scale(sunPop, sunPop);
+          ctx.save(); ctx.rotate(timeSec * 0.25 + sceneryFX.sun * 3.0);
+          ctx.strokeStyle = 'rgba(255, 220, 102, 0.55)'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+          for (let i = 0; i < 10; i++) {
+            const a = (i * TWO_PI) / 10;
+            ctx.beginPath(); ctx.moveTo(Math.cos(a) * 44, Math.sin(a) * 44); ctx.lineTo(Math.cos(a) * 56, Math.sin(a) * 56); ctx.stroke();
+          }
+          ctx.restore();
+          ctx.fillStyle = 'rgba(255, 232, 128, 0.32)'; ctx.beginPath(); ctx.arc(0, 0, 50, 0, TWO_PI); ctx.fill();
+          ctx.fillStyle = '#FFE066'; ctx.beginPath(); ctx.arc(0, 0, 36, 0, TWO_PI); ctx.fill();
+          // Cute smiling face on the sun
+          ctx.fillStyle = '#8A5A2B';
+          ctx.beginPath(); ctx.arc(-10, -4, 3.2, 0, TWO_PI); ctx.arc(10, -4, 3.2, 0, TWO_PI); ctx.fill();
+          ctx.strokeStyle = '#8A5A2B'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.arc(0, 1, 9, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
           ctx.restore();
         }
       }
 
+      // Drifting Striped Hot Air Balloon & Gliding Songbirds (Outside sky!)
+      if (!worldTheme.insideCastle && worldTheme.id !== 'ocean' && worldTheme.id !== 'space') {
+        const balX = ((ambientLife.balloonX * viewW + timeSec * 16) % (viewW + 140)) - 70;
+        const balY = viewH * 0.23 + Math.sin(timeSec * 1.1) * 14 - ambientLife.balloonBoostY;
+        const balPop = 1 + Math.sin(sceneryFX.balloon * Math.PI) * 0.2;
+        ctx.save(); ctx.translate(balX, balY); ctx.scale(balPop, balPop);
+        ctx.strokeStyle = 'rgba(90,60,50,0.45)'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(-8, 18); ctx.lineTo(-5, 32); ctx.moveTo(8, 18); ctx.lineTo(5, 32); ctx.stroke();
+        ctx.fillStyle = '#C98A55'; ctx.fillRect(-8, 31, 16, 11);
+        ctx.fillStyle = '#FF8FA3'; ctx.beginPath(); ctx.arc(0, 0, 23, 0, TWO_PI); ctx.fill();
+        ctx.fillStyle = '#FFD166'; ctx.beginPath(); ctx.ellipse(0, 0, 11, 23, 0, 0, TWO_PI); ctx.fill();
+        ctx.strokeStyle = 'rgba(75,46,42,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 23, 0, TWO_PI); ctx.stroke();
+        ctx.restore();
+
+        // Cheerful little gliding songbirds
+        if (!worldTheme.nightMode) {
+          for (const bd of ambientLife.birds) {
+            const bx = ((bd.x * viewW + timeSec * bd.speed * viewW) % (viewW + 80)) - 40;
+            const by = bd.y * viewH + Math.sin(timeSec * 2.5 + bd.phase) * 10;
+            const flap = Math.sin(timeSec * 10 + bd.phase) * 6;
+            ctx.save(); ctx.translate(bx, by);
+            ctx.strokeStyle = bd.color; ctx.lineWidth = 3; ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(-10, flap); ctx.quadraticCurveTo(-5, -6, 0, 0);
+            ctx.quadraticCurveTo(5, -6, 10, flap);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+
       if (worldTheme.nightMode) {
-        ctx.fillStyle = 'rgba(24, 22, 62, 0.52)';
+        ctx.fillStyle = 'rgba(24, 22, 62, 0.50)';
         ctx.fillRect(0, 0, viewW, viewH);
         for (const st of bgStars) {
           const alpha = 0.4 + 0.55 * (0.5 + 0.5 * Math.sin(timeSec * 2.5 + st.phase));
@@ -3225,105 +3459,359 @@
       const baseY = viewH - WALL_INSET;
       const cs = Math.min(viewW, viewH) / 680;
 
-      // Rolling panoramic ground hills across all 3 zones (worldW)
-      const hillColor1 = worldTheme.id === 'winter' ? 'rgba(255,255,255,0.85)'
-        : (worldTheme.id === 'beach' ? '#FFE4A8' : (worldTheme.id === 'space' ? 'rgba(72,62,135,0.55)' : 'rgba(170, 224, 155, 0.72)'));
-      const hillColor2 = worldTheme.id === 'winter' ? 'rgba(235,246,255,0.85)'
-        : (worldTheme.id === 'beach' ? '#FFD78A' : (worldTheme.id === 'space' ? 'rgba(54,46,110,0.6)' : 'rgba(142, 216, 135, 0.68)'));
+      // === MODE A: EXPLORABLE ROYAL CASTLE INTERIOR (ALL 3 ROOMS!) ===
+      if (worldTheme.insideCastle) {
+        // Warm pastel royal stone wall backdrop across all 3 rooms
+        const wallGrad = ctx.createLinearGradient(0, 0, 0, baseY);
+        wallGrad.addColorStop(0, worldTheme.nightMode ? '#382C5C' : '#F8EBFF');
+        wallGrad.addColorStop(0.65, worldTheme.nightMode ? '#4A396E' : '#FFF4E8');
+        wallGrad.addColorStop(1, worldTheme.nightMode ? '#3D2E5E' : '#F7E1D3');
+        ctx.fillStyle = wallGrad;
+        ctx.fillRect(0, 0, worldW, baseY);
 
-      if (worldTheme.id === 'beach') {
-        ctx.fillStyle = '#6ED3E8';
-        ctx.fillRect(0, viewH * 0.68, worldW, viewH * 0.18);
-      }
+        // Soft arched castle columns + tall stained-glass windows showing sky outside!
+        for (let z = 0; z < WORLD_ZONES; z++) {
+          const zx = z * viewW;
+          // Arched window on left & right of each room
+          [0.20, 0.80].forEach((wf, wi) => {
+            const wx = zx + viewW * wf, wy = baseY - 210 * cs;
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(wx, wy, 42 * cs, Math.PI, TWO_PI);
+            ctx.lineTo(wx + 42 * cs, wy + 82 * cs);
+            ctx.lineTo(wx - 42 * cs, wy + 82 * cs);
+            ctx.closePath();
+            ctx.fillStyle = worldTheme.nightMode ? '#25244F' : '#BCE8FF';
+            ctx.fill();
+            // Twinkling stars or drifting cloud inside window
+            if (worldTheme.nightMode) {
+              ctx.fillStyle = '#FFE89E';
+              ctx.beginPath(); ctx.arc(wx - 12 * cs, wy - 8 * cs, 4 * cs, 0, TWO_PI); ctx.arc(wx + 15 * cs, wy + 10 * cs, 3 * cs, 0, TWO_PI); ctx.fill();
+            } else {
+              ctx.fillStyle = 'rgba(255,255,255,0.85)';
+              const cw = Math.sin(timeSec * 0.7 + wi + z) * 10 * cs;
+              ctx.beginPath(); ctx.arc(wx + cw, wy + 12 * cs, 14 * cs, 0, TWO_PI); ctx.arc(wx + cw + 12 * cs, wy + 16 * cs, 10 * cs, 0, TWO_PI); ctx.fill();
+            }
+            ctx.strokeStyle = '#C9A7D6'; ctx.lineWidth = 5 * cs; ctx.stroke();
+            // Window mullions
+            ctx.lineWidth = 3 * cs;
+            ctx.beginPath(); ctx.moveTo(wx, wy - 42 * cs); ctx.lineTo(wx, wy + 82 * cs); ctx.moveTo(wx - 42 * cs, wy + 22 * cs); ctx.lineTo(wx + 42 * cs, wy + 22 * cs); ctx.stroke();
+            ctx.restore();
+          });
 
-      ctx.fillStyle = hillColor1;
-      for (let z = 0; z < WORLD_ZONES; z++) {
-        ctx.beginPath();
-        ctx.ellipse(z * viewW + viewW * 0.35, baseY + 34, viewW * 0.58, 118 * cs, 0, Math.PI, TWO_PI);
-        ctx.fill();
-      }
-      ctx.fillStyle = hillColor2;
-      for (let z = 0; z < WORLD_ZONES; z++) {
-        ctx.beginPath();
-        ctx.ellipse(z * viewW + viewW * 0.82, baseY + 38, viewW * 0.52, 102 * cs, 0, Math.PI, TWO_PI);
-        ctx.fill();
-      }
+          // Festive royal bunting garlands draped near ceiling
+          const bCols = ['#FF8FA3', '#FFD166', '#B388EB', '#74B9FF', '#8CE08A'];
+          for (let i = 0; i < 8; i++) {
+            const bx = zx + (i + 0.5) * (viewW / 8);
+            const sag = Math.sin((i / 7) * Math.PI) * 26 * cs;
+            ctx.fillStyle = bCols[i % bCols.length];
+            ctx.beginPath();
+            ctx.moveTo(bx - 16 * cs, WALL_INSET + 4 + sag * 0.5);
+            ctx.lineTo(bx + 16 * cs, WALL_INSET + 4 + sag * 0.5);
+            ctx.lineTo(bx, WALL_INSET + 28 * cs + sag * 0.5 + Math.sin(timeSec * 2.6 + i) * 2);
+            ctx.closePath(); ctx.fill();
+          }
+        }
 
-      // === ZONE 0 (LEFT): Playground Park — Interactive Blossom Tree & Rainbow Arch ===
-      {
-        const treePop = 1 + Math.sin(sceneryFX.tree * Math.PI) * 0.14;
-        ctx.save(); ctx.translate(viewW * 0.18, baseY - 12 * cs); ctx.scale(treePop, 2 - treePop);
-        ctx.fillStyle = '#B87B4B'; ctx.strokeStyle = 'rgba(75,46,42,0.35)'; ctx.lineWidth = 3;
-        ctx.fillRect(-16 * cs, -110 * cs, 32 * cs, 112 * cs); ctx.strokeRect(-16 * cs, -110 * cs, 32 * cs, 112 * cs);
-        const leafCol = worldTheme.id === 'winter' ? '#E3F6FF' : (worldTheme.id === 'castle' || worldTheme.id === 'candy' ? '#FFB3C6' : '#8CE08A');
-        [[-36, -125, 42], [36, -125, 42], [0, -162, 48]].forEach(([lx, ly, lr]) => {
-          ctx.fillStyle = leafCol; ctx.beginPath(); ctx.arc(lx * cs, ly * cs, lr * cs, 0, TWO_PI); ctx.fill(); ctx.stroke();
-        });
-        ctx.restore();
+        // Royal wainscoting & cozy carpet floor
+        ctx.fillStyle = worldTheme.nightMode ? 'rgba(92, 68, 128, 0.55)' : 'rgba(232, 198, 226, 0.45)';
+        ctx.fillRect(0, baseY - 46 * cs, worldW, 46 * cs);
+        ctx.fillStyle = '#FF8FA3';
+        ctx.fillRect(WALL_INSET, baseY - 12 * cs, worldW - WALL_INSET * 2, 12 * cs);
+        ctx.fillStyle = '#FFD166';
+        ctx.fillRect(WALL_INSET, baseY - 14 * cs, worldW - WALL_INSET * 2, 3 * cs);
 
-        const rbPop = 1 + Math.sin(sceneryFX.rainbow * Math.PI) * 0.12;
-        ctx.save(); ctx.translate(viewW * 0.62, baseY - 10 * cs); ctx.scale(rbPop, rbPop);
-        ['rgba(255,154,162,0.45)', 'rgba(255,209,102,0.45)', 'rgba(140,224,138,0.45)', 'rgba(116,185,255,0.45)', 'rgba(179,136,235,0.45)'].forEach((c, idx) => {
-          ctx.strokeStyle = c; ctx.lineWidth = 16 * cs;
-          ctx.beginPath(); ctx.arc(0, 0, (175 - idx * 16) * cs, Math.PI, TWO_PI); ctx.stroke();
-        });
-        ctx.restore();
-      }
-
-      // === ZONE 1 (CENTER): Main Royal Castle Landmark ===
-      {
-        const cx = viewW * 1.5;
-        const cPop = 1 + Math.sin(sceneryFX.castle * Math.PI) * 0.1;
-        ctx.save(); ctx.translate(cx, baseY - 12 * cs); ctx.scale(cPop, 2 - cPop);
-        ctx.fillStyle = 'rgba(255, 246, 252, 0.85)'; ctx.strokeStyle = 'rgba(150, 108, 158, 0.32)'; ctx.lineWidth = 3;
-        ctx.fillRect(-130 * cs, -165 * cs, 260 * cs, 165 * cs); ctx.strokeRect(-130 * cs, -165 * cs, 260 * cs, 165 * cs);
-        [{ x: -145 * cs, w: 54 * cs, h: 225 * cs, roof: '#FF9AA2' },
-         { x: -34 * cs, w: 68 * cs, h: 275 * cs, roof: '#B388EB' },
-         { x: 91 * cs, w: 54 * cs, h: 225 * cs, roof: '#FF9AA2' }].forEach((tw, i) => {
-          ctx.fillStyle = 'rgba(255, 248, 254, 0.9)'; ctx.fillRect(tw.x, -tw.h, tw.w, tw.h); ctx.strokeRect(tw.x, -tw.h, tw.w, tw.h);
-          ctx.beginPath(); ctx.moveTo(tw.x - 8 * cs, -tw.h); ctx.lineTo(tw.x + tw.w / 2, -tw.h - 68 * cs); ctx.lineTo(tw.x + tw.w + 8 * cs, -tw.h); ctx.closePath();
-          ctx.fillStyle = tw.roof; ctx.fill();
-          const wave = Math.sin(timeSec * 3.5 + i) * 4 * cs;
-          ctx.beginPath(); ctx.moveTo(tw.x + tw.w / 2, -tw.h - 68 * cs); ctx.lineTo(tw.x + tw.w / 2, -tw.h - 94 * cs);
-          ctx.lineTo(tw.x + tw.w / 2 + 24 * cs, -tw.h - 86 * cs + wave); ctx.lineTo(tw.x + tw.w / 2, -tw.h - 78 * cs);
-          ctx.fillStyle = '#FFD166'; ctx.fill();
-        });
-        ctx.fillStyle = 'rgba(182, 138, 114, 0.45)';
-        ctx.beginPath(); ctx.arc(0, -52 * cs, 36 * cs, Math.PI, TWO_PI); ctx.lineTo(36 * cs, 0); ctx.lineTo(-36 * cs, 0); ctx.closePath(); ctx.fill();
-        ctx.restore();
-      }
-
-      // === ZONE 2 (RIGHT): Cozy Garden — Interactive Flower Patch & Starlight Gazebo ===
-      {
-        const fPop = 1 + Math.sin(sceneryFX.flowers * Math.PI) * 0.22;
-        const fxBase = viewW * 2.2;
-        const fColors = ['#FF8FA3', '#FFD166', '#B388EB', '#74B9FF', '#FF9F68'];
-        for (let i = 0; i < 5; i++) {
-          const fx = fxBase + (i - 2) * 32 * cs;
-          const sway = Math.sin(timeSec * 2.4 + i) * 4 * cs;
-          ctx.save(); ctx.translate(fx, baseY - 8 * cs); ctx.scale(fPop, fPop);
-          ctx.strokeStyle = '#6BCB77'; ctx.lineWidth = 4 * cs;
-          ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(sway, -22 * cs, sway, -42 * cs); ctx.stroke();
-          ctx.fillStyle = fColors[i];
-          ctx.beginPath(); ctx.arc(sway, -44 * cs, 11 * cs, 0, TWO_PI); ctx.fill();
-          ctx.fillStyle = '#FFF9D6';
-          ctx.beginPath(); ctx.arc(sway, -44 * cs, 4.5 * cs, 0, TWO_PI); ctx.fill();
+        // Room 0 (Left): Royal Storybook Library Bookshelf (tappable!)
+        {
+          const bPop = 1 + Math.sin(sceneryFX.bookshelf * Math.PI) * 0.10;
+          ctx.save(); ctx.translate(viewW * 0.34, baseY - 12 * cs); ctx.scale(bPop, 2 - bPop);
+          ctx.fillStyle = '#C98A55'; ctx.strokeStyle = 'rgba(75,46,42,0.4)'; ctx.lineWidth = 3;
+          ctx.fillRect(-68 * cs, -165 * cs, 136 * cs, 165 * cs); ctx.strokeRect(-68 * cs, -165 * cs, 136 * cs, 165 * cs);
+          const bookColors = ['#FF8FA3', '#74B9FF', '#FFD166', '#8CE08A', '#B388EB', '#FF9F68'];
+          for (let row = 0; row < 3; row++) {
+            const sy = -124 * cs + row * 48 * cs;
+            ctx.fillStyle = '#8F5A32'; ctx.fillRect(-62 * cs, sy, 124 * cs, 7 * cs);
+            for (let b = 0; b < 6; b++) {
+              ctx.fillStyle = bookColors[(b + row * 2) % bookColors.length];
+              ctx.fillRect(-56 * cs + b * 19 * cs, sy - 34 * cs, 15 * cs, 34 * cs);
+            }
+          }
           ctx.restore();
         }
 
-        const gPop = 1 + Math.sin(sceneryFX.gazebo * Math.PI) * 0.12;
-        ctx.save(); ctx.translate(viewW * 2.54, baseY - 12 * cs); ctx.scale(gPop, 2 - gPop);
-        ctx.fillStyle = 'rgba(255, 250, 244, 0.85)'; ctx.strokeStyle = 'rgba(140, 96, 130, 0.35)'; ctx.lineWidth = 3;
-        [-82 * cs, 70 * cs].forEach(px => { ctx.fillRect(px, -125 * cs, 12 * cs, 125 * cs); ctx.strokeRect(px, -125 * cs, 12 * cs, 125 * cs); });
-        ctx.beginPath(); ctx.moveTo(-108 * cs, -125 * cs); ctx.quadraticCurveTo(0, -210 * cs, 108 * cs, -125 * cs); ctx.closePath();
-        ctx.fillStyle = '#B388EB'; ctx.fill(); ctx.stroke();
-        // Hanging glowing star lantern inside gazebo
-        const glow = 0.75 + 0.25 * Math.sin(timeSec * 4);
-        ctx.strokeStyle = '#FFD166'; ctx.lineWidth = 2.5;
-        ctx.beginPath(); ctx.moveTo(0, -125 * cs); ctx.lineTo(0, -92 * cs); ctx.stroke();
-        ctx.fillStyle = `rgba(255, 224, 102, ${glow})`;
-        drawStar(0, -82 * cs, 5, 16 * cs, 7 * cs); ctx.fill();
-        ctx.restore();
+        // Room 1 (Center): Grand Royal Ballroom — Golden Chandelier + Glowing "Go Outside" Archway!
+        {
+          const cx = viewW * 1.5;
+          // Swaying Golden Chandelier (tappable!)
+          const sway = Math.sin(timeSec * 1.6) * 0.04 + Math.sin(sceneryFX.chandelier * Math.PI * 3) * 0.14;
+          ctx.save(); ctx.translate(cx, WALL_INSET); ctx.rotate(sway);
+          ctx.strokeStyle = '#E6B84C'; ctx.lineWidth = 4 * cs;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 72 * cs); ctx.stroke();
+          ctx.beginPath(); ctx.arc(0, 72 * cs, 54 * cs, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+          [-44, 0, 44].forEach((ox, i) => {
+            const glow = 0.78 + 0.22 * Math.sin(timeSec * 4.5 + i);
+            ctx.fillStyle = '#FFFDF9'; ctx.fillRect((ox - 5) * cs, 68 * cs, 10 * cs, 20 * cs);
+            ctx.fillStyle = `rgba(255, 224, 102, ${glow})`;
+            ctx.beginPath(); ctx.arc(ox * cs, 63 * cs, 9 * cs, 0, TWO_PI); ctx.fill();
+          });
+          ctx.restore();
+
+          // Glowing "🌿 Go Outside!" Archway Door
+          const pulse = 0.72 + 0.28 * Math.sin(timeSec * 3.2);
+          ctx.save(); ctx.translate(cx, baseY - 10 * cs);
+          ctx.fillStyle = worldTheme.nightMode ? '#33427A' : '#A8E6FF';
+          ctx.beginPath(); ctx.arc(0, -68 * cs, 46 * cs, Math.PI, TWO_PI); ctx.lineTo(46 * cs, 0); ctx.lineTo(-46 * cs, 0); ctx.closePath(); ctx.fill();
+          // Sunny meadow peek through the doorway
+          ctx.fillStyle = '#8CE08A'; ctx.fillRect(-44 * cs, -24 * cs, 88 * cs, 24 * cs);
+          ctx.strokeStyle = `rgba(255, 209, 102, ${pulse})`; ctx.lineWidth = 6 * cs;
+          ctx.beginPath(); ctx.arc(0, -68 * cs, 46 * cs, Math.PI, TWO_PI); ctx.lineTo(46 * cs, 0); ctx.lineTo(-46 * cs, 0); ctx.closePath(); ctx.stroke();
+          // Cute pill sign above doorway
+          ctx.fillStyle = 'rgba(255, 253, 249, 0.94)'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2.5 * cs;
+          ctx.translate(0, -130 * cs); drawRoundedPill(134 * cs, 28 * cs, 14 * cs); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = OUTLINE; ctx.font = `800 ${Math.round(13 * cs)}px "Fredoka", system-ui, sans-serif`;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🌿 Tap: Go Outside', 0, 1);
+          ctx.restore();
+        }
+
+        // Room 2 (Right): Cozy Fairy Hearth / Fireplace (tappable!)
+        {
+          const hPop = 1 + Math.sin(sceneryFX.hearth * Math.PI) * 0.14;
+          ctx.save(); ctx.translate(viewW * 2.52, baseY - 12 * cs); ctx.scale(hPop, 2 - hPop);
+          ctx.fillStyle = '#F2D9E6'; ctx.strokeStyle = 'rgba(130, 88, 122, 0.4)'; ctx.lineWidth = 3;
+          ctx.fillRect(-76 * cs, -118 * cs, 152 * cs, 118 * cs); ctx.strokeRect(-76 * cs, -118 * cs, 152 * cs, 118 * cs);
+          ctx.fillStyle = '#D9B8CE'; ctx.fillRect(-88 * cs, -130 * cs, 176 * cs, 16 * cs); ctx.strokeRect(-88 * cs, -130 * cs, 176 * cs, 16 * cs);
+          ctx.fillStyle = '#4B3242';
+          ctx.beginPath(); ctx.arc(0, -46 * cs, 42 * cs, Math.PI, TWO_PI); ctx.lineTo(42 * cs, 0); ctx.lineTo(-42 * cs, 0); ctx.closePath(); ctx.fill();
+          // Dancing warm fairy flames
+          const fl = Math.sin(timeSec * 8) * 5 * cs;
+          ctx.fillStyle = '#FF9F68'; ctx.beginPath(); ctx.arc(0, -20 * cs, 24 * cs + fl * 0.3, 0, TWO_PI); ctx.fill();
+          ctx.fillStyle = '#FFD166'; ctx.beginPath(); ctx.arc(0, -16 * cs, 14 * cs - fl * 0.2, 0, TWO_PI); ctx.fill();
+          ctx.restore();
+        }
+      } else {
+        // === MODE B: OUTSIDE LIVING PANORAMIC WORLD ===
+        const hillColor1 = worldTheme.id === 'winter' ? 'rgba(255,255,255,0.88)'
+          : (worldTheme.id === 'beach' ? '#FFE4A8' : (worldTheme.id === 'space' ? 'rgba(72,62,135,0.55)' : (worldTheme.id === 'ocean' ? 'rgba(62,162,188,0.65)' : 'rgba(165, 224, 152, 0.78)')));
+        const hillColor2 = worldTheme.id === 'winter' ? 'rgba(235,246,255,0.88)'
+          : (worldTheme.id === 'beach' ? '#FFD78A' : (worldTheme.id === 'space' ? 'rgba(54,46,110,0.62)' : (worldTheme.id === 'ocean' ? 'rgba(48,142,168,0.72)' : 'rgba(136, 212, 128, 0.75)')));
+
+        if (worldTheme.id === 'beach') {
+          ctx.fillStyle = '#6ED3E8';
+          ctx.fillRect(0, viewH * 0.66, worldW, viewH * 0.20);
+          // Animated rolling ocean wave crests + bobbing toy sailboat
+          ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 4;
+          ctx.beginPath();
+          for (let x = 0; x <= worldW; x += 36) {
+            const wy = viewH * 0.70 + Math.sin(x * 0.03 + timeSec * 2.2) * 5;
+            if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+          }
+          ctx.stroke();
+          const boatX = ((timeSec * 26) % (worldW + 120)) - 60;
+          const boatY = viewH * 0.68 + Math.sin(timeSec * 2.6) * 4;
+          ctx.save(); ctx.translate(boatX, boatY); ctx.rotate(Math.sin(timeSec * 2.6) * 0.08);
+          ctx.fillStyle = '#FF7E6B'; ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI); ctx.fill();
+          ctx.fillStyle = '#FFFDF9'; ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(0, -32); ctx.lineTo(18, -6); ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.fillStyle = hillColor1;
+        for (let z = 0; z < WORLD_ZONES; z++) {
+          ctx.beginPath();
+          ctx.ellipse(z * viewW + viewW * 0.35, baseY + 34, viewW * 0.58, 122 * cs, 0, Math.PI, TWO_PI);
+          ctx.fill();
+        }
+        ctx.fillStyle = hillColor2;
+        for (let z = 0; z < WORLD_ZONES; z++) {
+          ctx.beginPath();
+          ctx.ellipse(z * viewW + viewW * 0.82, baseY + 38, viewW * 0.52, 106 * cs, 0, Math.PI, TWO_PI);
+          ctx.fill();
+        }
+
+        // === ZONE 0 (LEFT): Blossom Park — Tree w/ Peeking Owl, Spinning Windmill & Rainbow Arch ===
+        {
+          // Blossom Tree with cute hollow & peeking owl!
+          const treePop = 1 + Math.sin(sceneryFX.tree * Math.PI) * 0.14;
+          ctx.save(); ctx.translate(viewW * 0.18, baseY - 12 * cs); ctx.scale(treePop, 2 - treePop);
+          ctx.fillStyle = '#B87B4B'; ctx.strokeStyle = 'rgba(75,46,42,0.35)'; ctx.lineWidth = 3;
+          ctx.fillRect(-18 * cs, -112 * cs, 36 * cs, 114 * cs); ctx.strokeRect(-18 * cs, -112 * cs, 36 * cs, 114 * cs);
+          // Tree hollow & tiny peeking owl
+          ctx.fillStyle = '#5E3B28'; ctx.beginPath(); ctx.ellipse(0, -68 * cs, 11 * cs, 14 * cs, 0, 0, TWO_PI); ctx.fill();
+          const owlPeek = Math.sin(timeSec * 1.4) > -0.2 || sceneryFX.tree > 0.05;
+          if (owlPeek) {
+            ctx.fillStyle = '#FFE4C4'; ctx.beginPath(); ctx.arc(0, -67 * cs, 8 * cs, 0, TWO_PI); ctx.fill();
+            ctx.fillStyle = '#2B1917'; ctx.beginPath(); ctx.arc(-3 * cs, -68 * cs, 2 * cs, 0, TWO_PI); ctx.arc(3 * cs, -68 * cs, 2 * cs, 0, TWO_PI); ctx.fill();
+            ctx.fillStyle = '#FFB703'; ctx.beginPath(); ctx.moveTo(-2 * cs, -65 * cs); ctx.lineTo(2 * cs, -65 * cs); ctx.lineTo(0, -62 * cs); ctx.closePath(); ctx.fill();
+          }
+          const leafCol = worldTheme.id === 'winter' ? '#E3F6FF' : (worldTheme.id === 'castle' || worldTheme.id === 'candy' ? '#FFB3C6' : '#8CE08A');
+          const leafSway = Math.sin(timeSec * 1.8) * 3 * cs;
+          [[-38, -125, 44], [38, -125, 44], [0, -165, 50]].forEach(([lx, ly, lr]) => {
+            ctx.fillStyle = leafCol; ctx.beginPath(); ctx.arc((lx + leafSway * 0.4) * cs, ly * cs, lr * cs, 0, TWO_PI); ctx.fill(); ctx.stroke();
+          });
+          // Hanging red apples on the tree
+          ctx.fillStyle = '#FF6B6B';
+          [[-24, -122], [22, -138], [4, -172]].forEach(([ax, ay]) => {
+            ctx.beginPath(); ctx.arc(ax * cs, ay * cs, 7 * cs, 0, TWO_PI); ctx.fill();
+          });
+          ctx.restore();
+
+          // Spinning Pastel Windmill!
+          const wmPop = 1 + Math.sin(sceneryFX.windmill * Math.PI) * 0.10;
+          ctx.save(); ctx.translate(viewW * 0.42, baseY - 12 * cs); ctx.scale(wmPop, 2 - wmPop);
+          ctx.fillStyle = '#FFF5E8'; ctx.strokeStyle = 'rgba(110,76,68,0.38)'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(-26 * cs, 0); ctx.lineTo(-16 * cs, -118 * cs); ctx.lineTo(16 * cs, -118 * cs); ctx.lineTo(26 * cs, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#FF8FA3'; ctx.beginPath(); ctx.arc(0, -118 * cs, 18 * cs, Math.PI, TWO_PI); ctx.fill(); ctx.stroke();
+          ctx.save(); ctx.translate(0, -116 * cs); ctx.rotate(ambientLife.windmillAngle);
+          for (let b = 0; b < 4; b++) {
+            ctx.rotate(Math.PI / 2);
+            ctx.fillStyle = b % 2 === 0 ? '#FFD166' : '#74B9FF';
+            ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-6 * cs, 4 * cs, 12 * cs, 46 * cs, 6 * cs) : ctx.rect(-6 * cs, 4 * cs, 12 * cs, 46 * cs);
+            ctx.fill(); ctx.stroke();
+          }
+          ctx.fillStyle = '#FFFDF9'; ctx.beginPath(); ctx.arc(0, 0, 8 * cs, 0, TWO_PI); ctx.fill(); ctx.stroke();
+          ctx.restore();
+          ctx.restore();
+
+          // Sparkling Rainbow Arch
+          const rbPop = 1 + Math.sin(sceneryFX.rainbow * Math.PI) * 0.12;
+          ctx.save(); ctx.translate(viewW * 0.68, baseY - 10 * cs); ctx.scale(rbPop, rbPop);
+          ['rgba(255,154,162,0.5)', 'rgba(255,209,102,0.5)', 'rgba(140,224,138,0.5)', 'rgba(116,185,255,0.5)', 'rgba(179,136,235,0.5)'].forEach((c, idx) => {
+            ctx.strokeStyle = c; ctx.lineWidth = 15 * cs;
+            ctx.beginPath(); ctx.arc(0, 0, (165 - idx * 15) * cs, Math.PI, TWO_PI); ctx.stroke();
+          });
+          ctx.restore();
+        }
+
+        // === ZONE 1 (CENTER): Royal Castle (w/ Glowing Enter Door!) + Bubbling Courtyard Fountain ===
+        {
+          const cx = viewW * 1.5;
+          const cPop = 1 + Math.sin(sceneryFX.castle * Math.PI) * 0.08;
+          ctx.save(); ctx.translate(cx, baseY - 12 * cs); ctx.scale(cPop, 2 - cPop);
+          ctx.fillStyle = 'rgba(255, 246, 252, 0.90)'; ctx.strokeStyle = 'rgba(150, 108, 158, 0.36)'; ctx.lineWidth = 3;
+          ctx.fillRect(-130 * cs, -168 * cs, 260 * cs, 168 * cs); ctx.strokeRect(-130 * cs, -168 * cs, 260 * cs, 168 * cs);
+          [{ x: -145 * cs, w: 54 * cs, h: 228 * cs, roof: '#FF9AA2' },
+           { x: -34 * cs, w: 68 * cs, h: 278 * cs, roof: '#B388EB' },
+           { x: 91 * cs, w: 54 * cs, h: 228 * cs, roof: '#FF9AA2' }].forEach((tw, i) => {
+            ctx.fillStyle = 'rgba(255, 248, 254, 0.94)'; ctx.fillRect(tw.x, -tw.h, tw.w, tw.h); ctx.strokeRect(tw.x, -tw.h, tw.w, tw.h);
+            // Warm glowing tower window
+            const wGlow = 0.72 + 0.28 * Math.sin(timeSec * 2.5 + i);
+            ctx.fillStyle = worldTheme.nightMode ? `rgba(255, 224, 102, ${wGlow})` : 'rgba(150, 210, 255, 0.75)';
+            ctx.beginPath(); ctx.arc(tw.x + tw.w / 2, -tw.h + 44 * cs, 11 * cs, Math.PI, TWO_PI); ctx.lineTo(tw.x + tw.w / 2 + 11 * cs, -tw.h + 62 * cs); ctx.lineTo(tw.x + tw.w / 2 - 11 * cs, -tw.h + 62 * cs); ctx.closePath(); ctx.fill();
+            // Pointed roof & fluttering golden flag
+            ctx.beginPath(); ctx.moveTo(tw.x - 8 * cs, -tw.h); ctx.lineTo(tw.x + tw.w / 2, -tw.h - 68 * cs); ctx.lineTo(tw.x + tw.w + 8 * cs, -tw.h); ctx.closePath();
+            ctx.fillStyle = tw.roof; ctx.fill();
+            const wave = Math.sin(timeSec * 3.8 + i) * 4 * cs;
+            ctx.beginPath(); ctx.moveTo(tw.x + tw.w / 2, -tw.h - 68 * cs); ctx.lineTo(tw.x + tw.w / 2, -tw.h - 94 * cs);
+            ctx.lineTo(tw.x + tw.w / 2 + 24 * cs, -tw.h - 86 * cs + wave); ctx.lineTo(tw.x + tw.w / 2, -tw.h - 78 * cs);
+            ctx.fillStyle = '#FFD166'; ctx.fill();
+          });
+
+          // Interactive Glowing Castle Doorway ("🏰 Tap to Enter!")
+          const dPulse = 0.72 + 0.28 * Math.sin(timeSec * 3.2);
+          ctx.fillStyle = '#8C5E45';
+          ctx.beginPath(); ctx.arc(0, -54 * cs, 38 * cs, Math.PI, TWO_PI); ctx.lineTo(38 * cs, 0); ctx.lineTo(-38 * cs, 0); ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = `rgba(255, 214, 102, ${dPulse})`; ctx.lineWidth = 5 * cs; ctx.stroke();
+          ctx.fillStyle = '#FFD166'; ctx.beginPath(); ctx.arc(14 * cs, -34 * cs, 4.5 * cs, 0, TWO_PI); ctx.fill();
+          // Cute sign above door
+          ctx.save(); ctx.translate(0, -108 * cs);
+          ctx.fillStyle = 'rgba(255, 253, 249, 0.92)'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2.4 * cs;
+          drawRoundedPill(116 * cs, 26 * cs, 13 * cs); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = OUTLINE; ctx.font = `800 ${Math.round(12 * cs)}px "Fredoka", system-ui, sans-serif`;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🏰 Tap: Go Inside', 0, 1);
+          ctx.restore();
+          ctx.restore();
+
+          // Bubbling Courtyard Fountain (right of castle)
+          const fntPop = 1 + Math.sin(sceneryFX.fountain * Math.PI) * 0.16;
+          ctx.save(); ctx.translate(viewW * 1.78, baseY - 10 * cs); ctx.scale(fntPop, 2 - fntPop);
+          ctx.fillStyle = '#E8E4F0'; ctx.strokeStyle = 'rgba(110,95,130,0.4)'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.ellipse(0, -8 * cs, 48 * cs, 14 * cs, 0, 0, TWO_PI); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#7BDFF2'; ctx.beginPath(); ctx.ellipse(0, -10 * cs, 38 * cs, 9 * cs, 0, 0, TWO_PI); ctx.fill();
+          ctx.fillStyle = '#E8E4F0'; ctx.fillRect(-10 * cs, -48 * cs, 20 * cs, 38 * cs); ctx.strokeRect(-10 * cs, -48 * cs, 20 * cs, 38 * cs);
+          // Animated water arcs spraying from fountain top!
+          ctx.strokeStyle = 'rgba(123, 223, 242, 0.85)'; ctx.lineWidth = 3.5 * cs; ctx.lineCap = 'round';
+          const spH = 26 * cs + Math.sin(timeSec * 6) * 5 * cs + sceneryFX.fountain * 18 * cs;
+          [-1, 1].forEach(side => {
+            ctx.beginPath(); ctx.moveTo(0, -48 * cs);
+            ctx.quadraticCurveTo(side * 16 * cs, -48 * cs - spH, side * 30 * cs, -12 * cs);
+            ctx.stroke();
+          });
+          ctx.restore();
+        }
+
+        // === ZONE 2 (RIGHT): Cozy Garden — Wishing Flowers, Starlight Gazebo & Duck Pond! ===
+        {
+          const fPop = 1 + Math.sin(sceneryFX.flowers * Math.PI) * 0.22;
+          const fxBase = viewW * 2.18;
+          const fColors = ['#FF8FA3', '#FFD166', '#B388EB', '#74B9FF', '#FF9F68'];
+          for (let i = 0; i < 5; i++) {
+            const fx = fxBase + (i - 2) * 30 * cs;
+            const sway = Math.sin(timeSec * 2.4 + i) * 4 * cs;
+            ctx.save(); ctx.translate(fx, baseY - 8 * cs); ctx.scale(fPop, fPop);
+            ctx.strokeStyle = '#6BCB77'; ctx.lineWidth = 4 * cs;
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(sway, -22 * cs, sway, -42 * cs); ctx.stroke();
+            ctx.fillStyle = fColors[i]; ctx.beginPath(); ctx.arc(sway, -44 * cs, 11 * cs, 0, TWO_PI); ctx.fill();
+            ctx.fillStyle = '#FFF9D6'; ctx.beginPath(); ctx.arc(sway, -44 * cs, 4.5 * cs, 0, TWO_PI); ctx.fill();
+            ctx.restore();
+          }
+
+          const gPop = 1 + Math.sin(sceneryFX.gazebo * Math.PI) * 0.12;
+          ctx.save(); ctx.translate(viewW * 2.50, baseY - 12 * cs); ctx.scale(gPop, 2 - gPop);
+          ctx.fillStyle = 'rgba(255, 250, 244, 0.88)'; ctx.strokeStyle = 'rgba(140, 96, 130, 0.35)'; ctx.lineWidth = 3;
+          [-82 * cs, 70 * cs].forEach(px => { ctx.fillRect(px, -125 * cs, 12 * cs, 125 * cs); ctx.strokeRect(px, -125 * cs, 12 * cs, 125 * cs); });
+          ctx.beginPath(); ctx.moveTo(-108 * cs, -125 * cs); ctx.quadraticCurveTo(0, -210 * cs, 108 * cs, -125 * cs); ctx.closePath();
+          ctx.fillStyle = '#B388EB'; ctx.fill(); ctx.stroke();
+          // Twinkling fairy lights along gazebo eaves
+          for (let i = -3; i <= 3; i++) {
+            const tw = 0.55 + 0.45 * Math.sin(timeSec * 5 + i);
+            ctx.fillStyle = `rgba(255, 232, 128, ${tw})`;
+            ctx.beginPath(); ctx.arc(i * 26 * cs, -122 * cs + Math.abs(i) * 2, 4.5 * cs, 0, TWO_PI); ctx.fill();
+          }
+          const glow = 0.75 + 0.25 * Math.sin(timeSec * 4);
+          ctx.strokeStyle = '#FFD166'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.moveTo(0, -125 * cs); ctx.lineTo(0, -92 * cs); ctx.stroke();
+          ctx.fillStyle = `rgba(255, 224, 102, ${glow})`;
+          drawStar(0, -82 * cs, 5, 16 * cs, 7 * cs); ctx.fill();
+          ctx.restore();
+
+          // Shimmering Duck Pond with Bobbing Little Rubber Duck!
+          const pPop = 1 + Math.sin(sceneryFX.pond * Math.PI) * 0.16;
+          ctx.save(); ctx.translate(viewW * 2.78, baseY - 8 * cs); ctx.scale(pPop, pPop);
+          ctx.fillStyle = '#7BDFF2'; ctx.strokeStyle = 'rgba(72, 168, 198, 0.45)'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.ellipse(0, 0, 56 * cs, 15 * cs, 0, 0, TWO_PI); ctx.fill(); ctx.stroke();
+          // Bobbing little yellow duck on the pond!
+          const dx = Math.sin(timeSec * 1.1) * 18 * cs;
+          const dy = -10 * cs + Math.sin(timeSec * 4.5) * 2.5 * cs - sceneryFX.pond * 16 * cs;
+          ctx.save(); ctx.translate(dx, dy);
+          ctx.fillStyle = '#FFE066'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2.2 * cs;
+          ctx.beginPath(); ctx.ellipse(0, 2 * cs, 14 * cs, 9 * cs, 0, 0, TWO_PI); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.arc(8 * cs, -7 * cs, 8 * cs, 0, TWO_PI); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#FF9F43'; ctx.beginPath(); ctx.ellipse(16 * cs, -6 * cs, 5 * cs, 2.5 * cs, 0, 0, TWO_PI); ctx.fill();
+          ctx.fillStyle = '#2B1917'; ctx.beginPath(); ctx.arc(10 * cs, -9 * cs, 1.8 * cs, 0, TWO_PI); ctx.fill();
+          ctx.restore();
+          ctx.restore();
+        }
+
+        // Fluttering Pastel Butterflies (Day) or Glowing Fireflies (Night) across all 3 zones!
+        for (const bf of ambientLife.butterflies) {
+          const bx = bf.zone * viewW + bf.ox * viewW + Math.sin(timeSec * 0.9 + bf.phase) * 75 * cs;
+          const by = bf.oy * viewH + Math.cos(timeSec * 1.6 + bf.phase) * 28 * cs - bf.boost * 32;
+          ctx.save(); ctx.translate(bx, by);
+          if (worldTheme.nightMode) {
+            const ffGlow = 0.55 + 0.45 * Math.sin(timeSec * 6 + bf.phase);
+            ctx.fillStyle = `rgba(255, 240, 130, ${ffGlow * 0.35})`; ctx.beginPath(); ctx.arc(0, 0, 14 * cs, 0, TWO_PI); ctx.fill();
+            ctx.fillStyle = `rgba(255, 248, 170, ${ffGlow})`; ctx.beginPath(); ctx.arc(0, 0, 5 * cs, 0, TWO_PI); ctx.fill();
+          } else {
+            const flap = 0.45 + 0.55 * Math.abs(Math.sin(timeSec * (11 + bf.boost * 10) + bf.phase));
+            ctx.fillStyle = bf.color;
+            ctx.beginPath(); ctx.ellipse(-7 * cs * flap, -3 * cs, 9 * cs * flap, 6 * cs, -0.3, 0, TWO_PI); ctx.fill();
+            ctx.beginPath(); ctx.ellipse(7 * cs * flap, -3 * cs, 9 * cs * flap, 6 * cs, 0.3, 0, TWO_PI); ctx.fill();
+            ctx.fillStyle = bf.wing;
+            ctx.beginPath(); ctx.ellipse(-5 * cs * flap, 4 * cs, 6 * cs * flap, 4.5 * cs, 0.2, 0, TWO_PI); ctx.fill();
+            ctx.beginPath(); ctx.ellipse(5 * cs * flap, 4 * cs, 6 * cs * flap, 4.5 * cs, -0.2, 0, TWO_PI); ctx.fill();
+            ctx.fillStyle = OUTLINE; ctx.beginPath(); ctx.ellipse(0, 0, 2 * cs, 6 * cs, 0, 0, TWO_PI); ctx.fill();
+          }
+          ctx.restore();
+        }
       }
 
       // Floor strip across full 3-zone world
@@ -4242,6 +4730,14 @@
 
     bubblesBtn.addEventListener('click', () => { audio.unlock(); audio.playBubblePop(); spawnSoapBubbleWave(12); triggerGroupReaction(cameraX + viewW * 0.5, viewH * 0.55, 'bubbles', null); });
     dancePartyBtn.addEventListener('click', () => startDanceParty(7500));
+    const castleModeBtn = document.getElementById('castleModeBtn');
+    function syncCastleModeBtn() {
+      if (!castleModeBtn) return;
+      castleModeBtn.classList.toggle('on', !!worldTheme.insideCastle);
+      castleModeBtn.textContent = worldTheme.insideCastle ? '🌿 Outside' : '🏰 Castle';
+    }
+    syncCastleModeBtn();
+    if (castleModeBtn) castleModeBtn.addEventListener('click', () => { audio.unlock(); toggleCastleInterior(); });
     dayNightBtn.addEventListener('click', () => { audio.unlock(); audio.playSparkleClick(); worldTheme.nightMode = !worldTheme.nightMode; syncDayNightBtn(); saveState(); });
     musicToggleBtn.addEventListener('click', () => {
       audio.unlock(); audio.setMusicEnabled(!audio.musicEnabled);
@@ -4541,8 +5037,9 @@
       }
       goToZone(1, true, false);
       cameraX = targetCameraX;
-      Object.assign(worldTheme, { ...BG_PRESETS[0], nightMode: false });
-      dayNightBtn.classList.remove('on'); dayNightBtn.textContent = '☀️ Day';
+      Object.assign(worldTheme, { ...BG_PRESETS[0], nightMode: false, insideCastle: false });
+      dayNightBtn.classList.remove('night-on', 'on'); dayNightBtn.textContent = '☀️ Day';
+      syncCastleModeBtn();
       addCharacter(0, cameraX + viewW * 0.44, viewH * 0.42, true);
       spawnPet('unicorn', cameraX + viewW * 0.65, viewH - WALL_INSET - 60, true);
       spawnDefaultToys();
