@@ -1,4 +1,4 @@
-const CACHE_NAME = 'plush-playground-v1';
+const CACHE_NAME = 'plush-playground-v2';
 const ASSETS = [
   './',
   './index.html',
